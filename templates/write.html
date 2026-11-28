@@ -186,6 +186,10 @@
           <label>Display Name</label>
           <input type="text" id="display_name" required value="Alexander Vance" placeholder="Full name or alias">
         </div>
+        <div class="form-group" style="max-width: 110px;">
+          <label>Age</label>
+          <input type="number" id="age" min="0" max="130" required value="38" placeholder="Age">
+        </div>
         <div class="form-group">
           <label>Blood Group</label>
           <select id="blood_group">
@@ -230,6 +234,11 @@
 
     <div class="section-label">3. Sensitive Info (Encrypted Vault)</div>
     <div class="card">
+      <div class="form-group">
+        <label>Home Address</label>
+        <input type="text" id="address" value="742 Evergreen Terrace, Apt 4B, New York, NY" placeholder="Street, city, state">
+      </div>
+
       <div class="form-group">
         <label>Full Prescriptions & Dosages</label>
         <textarea id="prescriptions" rows="3" placeholder="One per line: Medication | Dosage">Humalog (Insulin Lispro) | 10 units before meals
@@ -277,9 +286,11 @@ Appendectomy (2014)</textarea>
       return { name: parts[0] || 'Medication', dosage: parts[1] || '' };
     });
 
+    const ageInput = document.getElementById('age').value;
     const payload = {
       tag_id: document.getElementById('tag_id').value.trim(),
       display_name: document.getElementById('display_name').value.trim(),
+      age: ageInput !== '' ? parseInt(ageInput, 10) : null,
       date_of_birth: '1988-04-12',
       blood_group: document.getElementById('blood_group').value,
       allergies: document.getElementById('allergies').value.split(',').map(s => s.trim()).filter(Boolean),
@@ -290,6 +301,7 @@ Appendectomy (2014)</textarea>
       organ_donor: true,
       vault: {
         patient_full_name: document.getElementById('display_name').value.trim(),
+        address: document.getElementById('address').value.trim(),
         prescriptions: prescriptions,
         surgeries: document.getElementById('history').value.split('\n').filter(Boolean).map(h => ({ procedure: h })),
         primary_physician: { name: document.getElementById('doctor').value.trim() }

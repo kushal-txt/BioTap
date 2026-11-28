@@ -23,10 +23,20 @@ def init_db():
             tag_id TEXT UNIQUE NOT NULL,
             display_name TEXT NOT NULL,
             date_of_birth TEXT NOT NULL,
+            age INTEGER,
             is_active INTEGER DEFAULT 1,
-            created_at TEXT NOT NULL
+            created_at TEXT NOT NULL,
+            updated_at TEXT
         )
         """)
+
+        # Safe column migration for existing databases
+        cursor.execute("PRAGMA table_info(patients)")
+        existing_cols = {row["name"] for row in cursor.fetchall()}
+        if "age" not in existing_cols:
+            cursor.execute("ALTER TABLE patients ADD COLUMN age INTEGER")
+        if "updated_at" not in existing_cols:
+            cursor.execute("ALTER TABLE patients ADD COLUMN updated_at TEXT")
         
         # 2. Tier 1: Public Triage Table (Instant Offline & Emergency Access)
         cursor.execute("""
@@ -91,8 +101,15 @@ def init_db():
 def seed_demo_patient():
     with get_db() as conn:
         cursor = conn.cursor()
-        cursor.execute("SELECT id FROM patients WHERE tag_id = 'BT-8942-X'")
-        if cursor.fetchone():
+        cursor.execute("SELECT id, age, created_at, updated_at FROM patients WHERE tag_id = 'BT-8942-X'")
+        existing = cursor.fetchone()
+        if existing:
+            if existing["age"] is None or existing["updated_at"] is None:
+                cursor.execute(
+                    "UPDATE patients SET age = COALESCE(age, 38), updated_at = COALESCE(updated_at, created_at) WHERE id = ?",
+                    (existing["id"],),
+                )
+                conn.commit()
             return  # Already seeded
         
         patient_id = "patient-alex-8942"
@@ -100,9 +117,9 @@ def seed_demo_patient():
         
         # Insert Patient
         cursor.execute("""
-        INSERT INTO patients (id, tag_id, display_name, date_of_birth, is_active, created_at)
-        VALUES (?, ?, ?, ?, ?, ?)
-        """, (patient_id, "BT-8942-X", "Alexander Vance", "1988-04-12", 1, now))
+        INSERT INTO patients (id, tag_id, display_name, date_of_birth, age, is_active, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """, (patient_id, "BT-8942-X", "Alexander Vance", "1988-04-12", 38, 1, now, now))
         
         # Insert Tier 1 Triage
         allergies = json.dumps(["Penicillin (Fatal Anaphylaxis)", "Latex"])
@@ -121,6 +138,7 @@ def seed_demo_patient():
         sensitive_data = {
             "patient_full_name": "Alexander James Vance",
             "date_of_birth": "1988-04-12",
+            "address": "742 Evergreen Terrace, Apt 4B, New York, NY 10012",
             "insurance_provider": "BlueCross BlueShield",
             "policy_number": "BXC-8839210-A",
             "primary_physician": {
@@ -169,9 +187,11 @@ def get_patient_by_tag(tag_id: str):
         cursor.execute("""
         SELECT p.*, t.blood_group, t.allergies, t.conditions,
                t.emergency_contact_name, t.emergency_contact_phone,
-               t.emergency_contact_relation, t.organ_donor
+               t.emergency_contact_relation, t.organ_donor,
+               s.updated_at AS vault_updated_at
         FROM patients p
         JOIN triage_records t ON p.id = t.patient_id
+        LEFT JOIN secure_vault s ON p.id = s.patient_id
         WHERE p.tag_id = ?
         """, (tag_id,))
         row = cursor.fetchone()
@@ -181,6 +201,12 @@ def get_patient_by_tag(tag_id: str):
         data = dict(row)
         data["allergies"] = json.loads(data["allergies"])
         data["conditions"] = json.loads(data["conditions"])
+        raw_ts = data.get("updated_at") or data.get("vault_updated_at") or data.get("created_at") or ""
+        try:
+            dt = datetime.fromisoformat(raw_ts.replace("Z", "+00:00"))
+            data["last_updated_at"] = dt.strftime("%Y-%m-%d %H:%M UTC")
+        except Exception:
+            data["last_updated_at"] = raw_ts[:16].replace("T", " ") if raw_ts else "—"
         return data
 
 def log_access_event(patient_id: str, tag_id: str, access_type: str, badge: str = None,
@@ -256,18 +282,28 @@ def save_or_update_patient(data: dict) -> str:
     with get_db() as conn:
         cursor = conn.cursor()
         
+        age_raw = data.get("age")
+        try:
+            age_val = int(age_raw) if age_raw not in (None, "") else None
+        except (TypeError, ValueError):
+            age_val = None
+
         # 1. Upsert Patient
         cursor.execute("""
-        INSERT INTO patients (id, tag_id, display_name, date_of_birth, is_active, created_at)
-        VALUES (?, ?, ?, ?, 1, ?)
+        INSERT INTO patients (id, tag_id, display_name, date_of_birth, age, is_active, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, 1, ?, ?)
         ON CONFLICT(tag_id) DO UPDATE SET
             display_name = excluded.display_name,
-            date_of_birth = excluded.date_of_birth
+            date_of_birth = excluded.date_of_birth,
+            age = excluded.age,
+            updated_at = excluded.updated_at
         """, (
             patient_id,
             tag_id,
             data.get("display_name", "Anonymous"),
             data.get("date_of_birth", "1990-01-01"),
+            age_val,
+            now,
             now
         ))
         

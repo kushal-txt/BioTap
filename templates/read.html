@@ -202,6 +202,10 @@
       <span class="val">{{ patient.display_name }}</span>
     </div>
     <div class="row">
+      <span class="key">Age</span>
+      <span class="val">{{ patient.age if patient.age is not none else '—' }}</span>
+    </div>
+    <div class="row">
       <span class="key">Blood Group</span>
       <span class="val">{{ patient.blood_group }}</span>
     </div>
@@ -223,6 +227,10 @@
         {{ patient.emergency_contact_name }} ({{ patient.emergency_contact_relation }})<br>
         <a href="tel:{{ patient.emergency_contact_phone }}">{{ patient.emergency_contact_phone }}</a>
       </span>
+    </div>
+    <div class="row">
+      <span class="key">Last Updated</span>
+      <span class="val" style="color: var(--text-dim); font-size: 12px;">{{ patient.last_updated_at }}</span>
     </div>
   </div>
 
@@ -252,7 +260,10 @@
         Access recorded. Contact notified.
       </div>
 
-      <div class="section-label" style="margin-top:10px;">Prescriptions</div>
+      <div class="section-label" style="margin-top:10px;">Home Address</div>
+      <div class="item" id="address-info"></div>
+
+      <div class="section-label">Prescriptions</div>
       <div class="item-list" id="rx-list"></div>
 
       <div class="section-label">Medical History</div>
@@ -293,13 +304,28 @@
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || 'Unlock failed');
 
+      // Populate Address
+      const addrEl = document.getElementById('address-info');
+      addrEl.innerHTML = '';
+      const addrTitle = document.createElement('div');
+      addrTitle.className = 'item-title';
+      addrTitle.textContent = data.vault.address || 'None listed';
+      addrEl.appendChild(addrTitle);
+
       // Populate Prescriptions
       const rxList = document.getElementById('rx-list');
       rxList.innerHTML = '';
       (data.vault.prescriptions || []).forEach(p => {
         const div = document.createElement('div');
         div.className = 'item';
-        div.innerHTML = `<div class="item-title">${p.name}</div><div class="item-sub">${p.dosage || ''}</div>`;
+        const title = document.createElement('div');
+        title.className = 'item-title';
+        title.textContent = p.name || '';
+        const sub = document.createElement('div');
+        sub.className = 'item-sub';
+        sub.textContent = p.dosage || '';
+        div.appendChild(title);
+        div.appendChild(sub);
         rxList.appendChild(div);
       });
 
@@ -309,13 +335,21 @@
       (data.vault.surgeries || []).forEach(s => {
         const div = document.createElement('div');
         div.className = 'item';
-        div.innerHTML = `<div class="item-title">${s.procedure || s}</div>`;
+        const title = document.createElement('div');
+        title.className = 'item-title';
+        title.textContent = s.procedure || s;
+        div.appendChild(title);
         histList.appendChild(div);
       });
 
       // Doctor
       const doc = data.vault.primary_physician;
-      document.getElementById('doctor-info').innerHTML = `<div class="item-title">${doc ? (doc.name || doc) : 'None listed'}</div>`;
+      const docEl = document.getElementById('doctor-info');
+      docEl.innerHTML = '';
+      const docTitle = document.createElement('div');
+      docTitle.className = 'item-title';
+      docTitle.textContent = doc ? (doc.name || doc) : 'None listed';
+      docEl.appendChild(docTitle);
 
       document.getElementById('vault-locked').style.display = 'none';
       document.getElementById('vault-unlocked').style.display = 'block';
