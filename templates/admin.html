@@ -188,6 +188,7 @@
           <th>Blood</th>
           <th>Scans / Unlocks</th>
           <th>Last Updated</th>
+          <th>By</th>
           <th>Status</th>
           <th>Actions</th>
         </tr>
@@ -200,10 +201,12 @@
           <td>{{ p.age if p.age is not none else '—' }}</td>
           <td>{{ p.blood_group }}</td>
           <td class="mono">{{ p.scan_count }} / {{ p.unlock_count }}</td>
-          <td class="dim mono">{{ p.last_updated_at }}</td>
+          <td class="dim mono"><span class="local-time" data-utc="{{ p.updated_at_iso }}">{{ p.last_updated_at }}</span></td>
+          <td class="mono">{{ p.updated_by }}</td>
           <td class="mono {{ '' if p.is_active else 'danger' }}">{{ 'ACTIVE' if p.is_active else 'LOCKED' }}</td>
           <td style="white-space:nowrap;">
             <a href="/read?tag={{ p.tag_id }}" class="btn-sm">Read</a>
+            <a href="/write?tag={{ p.tag_id }}" class="btn-sm">Edit</a>
             <button onclick="toggleTag('{{ p.tag_id }}')" class="btn-sm">{{ 'Lock' if p.is_active else 'Unlock' }}</button>
           </td>
         </tr>
@@ -293,6 +296,16 @@
 </div>
 
 <script>
+  document.querySelectorAll('.local-time').forEach(el => {
+    const raw = el.getAttribute('data-utc');
+    if (raw) {
+      const d = new Date(raw);
+      if (!isNaN(d.getTime())) {
+        el.textContent = d.toLocaleString(undefined, { dateStyle: 'short', timeStyle: 'short' });
+      }
+    }
+  });
+
   async function toggleTag(tagId) {
     const res = await fetch(`/admin/tag/${encodeURIComponent(tagId)}/toggle`, { method: 'POST' });
     if (res.ok) {

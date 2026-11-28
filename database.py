@@ -32,7 +32,8 @@ def init_db():
             age INTEGER,
             is_active INTEGER DEFAULT 1,
             created_at TEXT NOT NULL,
-            updated_at TEXT
+            updated_at TEXT,
+            updated_by TEXT
         )
         """)
 
@@ -43,6 +44,8 @@ def init_db():
             cursor.execute("ALTER TABLE patients ADD COLUMN age INTEGER")
         if "updated_at" not in existing_cols:
             cursor.execute("ALTER TABLE patients ADD COLUMN updated_at TEXT")
+        if "updated_by" not in existing_cols:
+            cursor.execute("ALTER TABLE patients ADD COLUMN updated_by TEXT")
         
         # 2. Tier 1: Public Triage Table (Instant Offline & Emergency Access)
         cursor.execute("""
@@ -140,12 +143,12 @@ def seed_default_users():
 def seed_demo_patient():
     with get_db() as conn:
         cursor = conn.cursor()
-        cursor.execute("SELECT id, age, created_at, updated_at FROM patients WHERE tag_id = 'BT-8942-X'")
+        cursor.execute("SELECT id, age, created_at, updated_at, updated_by FROM patients WHERE tag_id = 'BT-8942-X'")
         existing = cursor.fetchone()
         if existing:
-            if existing["age"] is None or existing["updated_at"] is None:
+            if existing["age"] is None or existing["updated_at"] is None or existing["updated_by"] is None:
                 cursor.execute(
-                    "UPDATE patients SET age = COALESCE(age, 38), updated_at = COALESCE(updated_at, created_at) WHERE id = ?",
+                    "UPDATE patients SET age = COALESCE(age, 38), updated_at = COALESCE(updated_at, created_at), updated_by = COALESCE(updated_by, 'SYSTEM') WHERE id = ?",
                     (existing["id"],),
                 )
                 conn.commit()
@@ -156,9 +159,9 @@ def seed_demo_patient():
         
         # Insert Patient
         cursor.execute("""
-        INSERT INTO patients (id, tag_id, display_name, date_of_birth, age, is_active, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        """, (patient_id, "BT-8942-X", "Alexander Vance", "1988-04-12", 38, 1, now, now))
+        INSERT INTO patients (id, tag_id, display_name, date_of_birth, age, is_active, created_at, updated_at, updated_by)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (patient_id, "BT-8942-X", "Alexander Vance", "1988-04-12", 38, 1, now, now, "SYSTEM"))
         
         # Insert Tier 1 Triage
         allergies = json.dumps(["Penicillin (Fatal Anaphylaxis)", "Latex"])
@@ -246,6 +249,8 @@ def get_patient_by_tag(tag_id: str):
         data["allergies"] = json.loads(data["allergies"])
         data["conditions"] = json.loads(data["conditions"])
         raw_ts = data.get("updated_at") or data.get("vault_updated_at") or data.get("created_at") or ""
+        data["updated_at_iso"] = raw_ts
+        data["updated_by"] = data.get("updated_by") or "SYSTEM"
         try:
             dt = datetime.fromisoformat(raw_ts.replace("Z", "+00:00"))
             data["last_updated_at"] = dt.strftime("%Y-%m-%d %H:%M UTC")
@@ -319,6 +324,8 @@ def get_all_patients():
             d["allergies"] = json.loads(d["allergies"])
             d["conditions"] = json.loads(d["conditions"])
             raw_ts = d.get("updated_at") or d.get("created_at") or ""
+            d["updated_at_iso"] = raw_ts
+            d["updated_by"] = d.get("updated_by") or "SYSTEM"
             d["last_updated_at"] = raw_ts[:16].replace("T", " ") + " UTC" if raw_ts else "—"
             rows.append(d)
         return rows
@@ -400,7 +407,7 @@ def toggle_patient_active(patient_id: str, is_active: bool):
         conn.commit()
 
 
-def save_or_update_patient(data: dict) -> str:
+def save_or_update_patient(data: dict, updated_by: str = "SYSTEM") -> str:
     """
     Saves a complete patient profile:
     - Tier 1 stored in triage_records (unencrypted for instant emergency access)
@@ -425,13 +432,14 @@ def save_or_update_patient(data: dict) -> str:
 
         # 1. Upsert Patient
         cursor.execute("""
-        INSERT INTO patients (id, tag_id, display_name, date_of_birth, age, is_active, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, 1, ?, ?)
+        INSERT INTO patients (id, tag_id, display_name, date_of_birth, age, is_active, created_at, updated_at, updated_by)
+        VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)
         ON CONFLICT(tag_id) DO UPDATE SET
             display_name = excluded.display_name,
             date_of_birth = excluded.date_of_birth,
             age = excluded.age,
-            updated_at = excluded.updated_at
+            updated_at = excluded.updated_at,
+            updated_by = excluded.updated_by
         """, (
             patient_id,
             tag_id,
@@ -439,7 +447,8 @@ def save_or_update_patient(data: dict) -> str:
             data.get("date_of_birth", "1990-01-01"),
             age_val,
             now,
-            now
+            now,
+            updated_by
         ))
         
         # Fetch actual patient_id if it existed

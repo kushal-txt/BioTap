@@ -192,7 +192,10 @@
       <div class="logo">BioTap</div>
       <div class="tag">Tag: {{ patient.tag_id }}</div>
     </div>
-    <a href="/write" class="nav-link">Write</a>
+    <div style="display:flex; gap:14px;">
+      <a href="/read" class="nav-link">Scan</a>
+      <a href="/write" class="nav-link">Write</a>
+    </div>
   </div>
 
   {% if not patient.is_active %}
@@ -237,7 +240,9 @@
     </div>
     <div class="row">
       <span class="key">Last Updated</span>
-      <span class="val" style="color: var(--text-dim); font-size: 12px;">{{ patient.last_updated_at }}</span>
+      <span class="val" style="color: var(--text-dim); font-size: 12px;">
+        <span class="local-time" data-utc="{{ patient.updated_at_iso }}">{{ patient.last_updated_at }}</span> ({{ patient.updated_by }})
+      </span>
     </div>
   </div>
 
@@ -284,6 +289,16 @@
 </div>
 
 <script>
+  document.querySelectorAll('.local-time').forEach(el => {
+    const raw = el.getAttribute('data-utc');
+    if (raw) {
+      const d = new Date(raw);
+      if (!isNaN(d.getTime())) {
+        el.textContent = d.toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
+      }
+    }
+  });
+
   function showAuthForm() {
     document.getElementById('btn-show-auth').style.display = 'none';
     document.getElementById('auth-form').style.display = 'block';

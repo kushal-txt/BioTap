@@ -95,12 +95,22 @@ async def root():
     return RedirectResponse(url="/write")
 
 @app.get("/write", response_class=HTMLResponse)
-async def write_view(request: Request):
+async def write_view(request: Request, tag: Optional[str] = None):
     """Write medical data onto a tag (requires doctor or admin login)"""
     writer = get_writer_session(request)
     if not writer:
         return templates.TemplateResponse(request=request, name="write_login.html", context={})
-    return templates.TemplateResponse(request=request, name="write.html", context={"writer": writer})
+    existing = None
+    existing_vault = None
+    if tag:
+        existing = database.get_patient_by_tag(tag.strip().upper())
+        if existing:
+            existing_vault = database.get_vault_data(existing["id"])
+    return templates.TemplateResponse(
+        request=request,
+        name="write.html",
+        context={"writer": writer, "existing": existing, "existing_vault": existing_vault},
+    )
 
 @app.post("/write/login")
 async def write_login(request: Request):
@@ -156,9 +166,11 @@ async def write_logout():
     return resp
 
 @app.get("/read", response_class=HTMLResponse)
-async def read_view_default(request: Request, tag: Optional[str] = "BT-8942-X"):
-    """Read medical data from a scanned tag"""
-    return render_read_tag(request, tag or "BT-8942-X")
+async def read_view_default(request: Request, tag: Optional[str] = None):
+    """Empty NFC scan interface if no tag is provided; otherwise read that tag"""
+    if not tag or not tag.strip():
+        return templates.TemplateResponse(request=request, name="read_scan.html", context={})
+    return render_read_tag(request, tag)
 
 @app.get("/t/{tag_id}", response_class=HTMLResponse)
 async def read_view_tag(request: Request, tag_id: str):
@@ -188,7 +200,7 @@ async def save_patient_api(request: Request):
 
     payload = await request.json()
     try:
-        tag_id = database.save_or_update_patient(payload)
+        tag_id = database.save_or_update_patient(payload, updated_by=writer["username"])
         patient = database.get_patient_by_tag(tag_id)
         database.log_access_event(
             patient_id=patient["id"] if patient else tag_id,
@@ -200,7 +212,13 @@ async def save_patient_api(request: Request):
             ip=ip,
             ua=ua,
         )
-        return {"status": "success", "tag_id": tag_id}
+        return {
+            "status": "success",
+            "tag_id": tag_id,
+            "last_updated_at": patient["last_updated_at"] if patient else "",
+            "updated_at_iso": patient["updated_at_iso"] if patient else "",
+            "updated_by": patient["updated_by"] if patient else writer["username"],
+        }
     except Exception as e:
         raise HTTPException(status_code=400, detail=str(e))
 
