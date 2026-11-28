@@ -195,6 +195,13 @@
     <a href="/write" class="nav-link">Write</a>
   </div>
 
+  {% if not patient.is_active %}
+  <div class="section-label">Status</div>
+  <div class="card">
+    <div class="item-title" style="color: var(--danger);">Tag Deactivated</div>
+    <div class="item-sub" style="margin-top: 6px;">This BioTap tag has been locked by the administrator. Access is suspended.</div>
+  </div>
+  {% else %}
   <div class="section-label">Vital Information</div>
   <div class="card">
     <div class="row">
@@ -257,7 +264,7 @@
 
     <div id="vault-unlocked" class="unlocked-section">
       <div class="alert-line" style="margin-top:0; margin-bottom:12px; color:var(--text);">
-        Access recorded. Contact notified.
+        Access recorded in audit ledger.
       </div>
 
       <div class="section-label" style="margin-top:10px;">Home Address</div>
@@ -273,6 +280,7 @@
       <div class="item" style="border:none;" id="doctor-info"></div>
     </div>
   </div>
+  {% endif %}
 </div>
 
 <script>

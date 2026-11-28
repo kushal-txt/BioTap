@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BioTap — Admin Audit</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+  :root {
+    --bg: #0F0F0F;
+    --surface: #1A1A1A;
+    --text: #EFEFEF;
+    --text-dim: #888888;
+    --border: #2A2A2A;
+    --danger: #E06060;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    font-family:'Inter', -apple-system, sans-serif;
+    background:var(--bg);
+    color:var(--text);
+    line-height:1.5;
+    padding:40px 20px;
+  }
+  .container {
+    max-width:960px;
+    margin:0 auto;
+  }
+  .header {
+    border-bottom:1px solid var(--border);
+    padding-bottom:16px;
+    margin-bottom:24px;
+    display:flex;
+    justify-content:space-between;
+    align-items:baseline;
+    flex-wrap:wrap;
+    gap:12px;
+  }
+  .logo { font-size:18px; font-weight:700; letter-spacing:-0.5px; }
+  .sub { font-size:12px; color:var(--text-dim); }
+  .nav-links {
+    display:flex;
+    gap:16px;
+    align-items:center;
+  }
+  .nav-link {
+    font-size:12px;
+    color:var(--text-dim);
+    text-decoration:none;
+  }
+  .nav-link:hover { color:var(--text); }
+
+  .stats {
+    display:grid;
+    grid-template-columns:repeat(auto-fit, minmax(150px, 1fr));
+    gap:12px;
+    margin-bottom:24px;
+  }
+  .stat-card {
+    background:var(--surface);
+    border:1px solid var(--border);
+    padding:16px;
+  }
+  .stat-label {
+    font-size:11px;
+    text-transform:uppercase;
+    letter-spacing:0.8px;
+    color:var(--text-dim);
+    margin-bottom:6px;
+  }
+  .stat-val {
+    font-size:20px;
+    font-weight:700;
+  }
+  .stat-sub {
+    font-size:11px;
+    color:var(--text-dim);
+    margin-top:2px;
+  }
+
+  .section-label {
+    font-size:11px;
+    font-weight:600;
+    text-transform:uppercase;
+    letter-spacing:1px;
+    color:var(--text-dim);
+    margin-bottom:10px;
+    margin-top:26px;
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+  }
+  .table-wrap {
+    background:var(--surface);
+    border:1px solid var(--border);
+    overflow-x:auto;
+  }
+  table {
+    width:100%;
+    border-collapse:collapse;
+    font-size:12px;
+    text-align:left;
+  }
+  th {
+    padding:10px 12px;
+    border-bottom:1px solid var(--border);
+    color:var(--text-dim);
+    font-weight:600;
+    font-size:11px;
+    text-transform:uppercase;
+    letter-spacing:0.6px;
+    white-space:nowrap;
+  }
+  td {
+    padding:10px 12px;
+    border-bottom:1px solid var(--border);
+    vertical-align:top;
+  }
+  tr:last-child td { border-bottom:none; }
+  .mono { font-family:monospace; font-size:11px; }
+  .dim { color:var(--text-dim); }
+  .danger { color:var(--danger); font-weight:600; }
+  .btn-sm {
+    background:transparent;
+    border:1px solid var(--border);
+    color:var(--text);
+    padding:4px 10px;
+    font-size:11px;
+    cursor:pointer;
+    text-decoration:none;
+    display:inline-block;
+  }
+  .btn-sm:hover { border-color:var(--text-dim); }
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="header">
+    <div>
+      <div class="logo">BioTap</div>
+      <div class="sub">Admin &amp; Accountability Ledger</div>
+    </div>
+    <div class="nav-links">
+      <a href="/write" class="nav-link">Write</a>
+      <a href="/admin/export.json" class="nav-link">Export JSON</a>
+      <a href="/admin/logout" class="nav-link">Logout</a>
+    </div>
+  </div>
+
+  <div class="stats">
+    <div class="stat-card">
+      <div class="stat-label">Registered Tags</div>
+      <div class="stat-val">{{ stats.total_tags }}</div>
+      <div class="stat-sub">{{ stats.active_tags }} active / {{ stats.locked_tags }} locked</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Triage Scans</div>
+      <div class="stat-val">{{ stats.total_scans }}</div>
+      <div class="stat-sub">Tier 1 reads</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Break-Glass Unlocks</div>
+      <div class="stat-val">{{ stats.total_unlocks }}</div>
+      <div class="stat-sub">Tier 2 decryptions</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Blocked / Unknown</div>
+      <div class="stat-val">{{ stats.blocked_scans }}</div>
+      <div class="stat-sub">Denied attempts</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Hash Chain</div>
+      <div class="stat-val" style="font-size:15px; margin-top:4px;">{{ 'VERIFIED' if chain.valid else 'BROKEN' }}</div>
+      <div class="stat-sub">{{ chain.checked }} / {{ chain.total }} rows SHA-256</div>
+    </div>
+  </div>
+
+  <div class="section-label">
+    <span>Registered Tags</span>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Tag ID</th>
+          <th>Name</th>
+          <th>Age</th>
+          <th>Blood</th>
+          <th>Scans / Unlocks</th>
+          <th>Last Updated</th>
+          <th>Status</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in patients %}
+        <tr>
+          <td class="mono">{{ p.tag_id }}</td>
+          <td>{{ p.display_name }}</td>
+          <td>{{ p.age if p.age is not none else '—' }}</td>
+          <td>{{ p.blood_group }}</td>
+          <td class="mono">{{ p.scan_count }} / {{ p.unlock_count }}</td>
+          <td class="dim mono">{{ p.last_updated_at }}</td>
+          <td class="mono {{ '' if p.is_active else 'danger' }}">{{ 'ACTIVE' if p.is_active else 'LOCKED' }}</td>
+          <td style="white-space:nowrap;">
+            <a href="/read?tag={{ p.tag_id }}" class="btn-sm">Read</a>
+            <button onclick="toggleTag('{{ p.tag_id }}')" class="btn-sm">{{ 'Lock' if p.is_active else 'Unlock' }}</button>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="section-label">
+    <span>Audit Log (Newest First)</span>
+    <button onclick="location.reload()" class="btn-sm">Refresh</button>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>#</th>
+          <th>Timestamp (UTC)</th>
+          <th>Tag</th>
+          <th>Event</th>
+          <th>Actor / Badge</th>
+          <th>Reason</th>
+          <th>IP / Device</th>
+          <th>Hash</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for log in logs %}
+        <tr>
+          <td class="dim mono">{{ log.id }}</td>
+          <td class="dim mono" style="white-space:nowrap;">{{ log.timestamp[:19].replace('T', ' ') }}</td>
+          <td class="mono">{{ log.tag_id }}</td>
+          <td class="mono {{ 'danger' if log.access_type in ('BREAK_GLASS', 'BLOCKED_SCAN', 'BLOCKED_UNLOCK', 'TAG_LOCKED') else '' }}">{{ log.access_type }}</td>
+          <td>{{ log.responder_badge or '—' }}</td>
+          <td class="dim">{{ log.reason or '—' }}</td>
+          <td class="mono dim">
+            <div>{{ log.ip_address or '—' }}</div>
+            <div style="max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="{{ log.user_agent or '' }}">{{ log.user_agent or '' }}</div>
+          </td>
+          <td class="mono dim">{{ (log.entry_hash[:10] ~ '...') if log.entry_hash else 'legacy' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+  async function toggleTag(tagId) {
+    const res = await fetch(`/admin/tag/${encodeURIComponent(tagId)}/toggle`, { method: 'POST' });
+    if (res.ok) {
+      location.reload();
+    } else {
+      alert('Action failed');
+    }
+  }
+</script>
+</body>
+</html>

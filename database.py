@@ -2,7 +2,7 @@ import sqlite3
 import json
 import os
 from datetime import datetime, timezone
-from crypto import encrypt_vault_payload, decrypt_vault_payload
+from crypto import encrypt_vault_payload, decrypt_vault_payload, compute_log_hash
 
 DB_PATH = os.path.join(os.path.dirname(__file__), "biotap.db")
 
@@ -64,7 +64,7 @@ def init_db():
         )
         """)
         
-        # 4. Access Logs Table (Tamper-Resistant Audit Trail)
+        # 4. Access Logs Table (Tamper-Resistant Hash-Chained Audit Trail)
         cursor.execute("""
         CREATE TABLE IF NOT EXISTS access_logs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -79,9 +79,17 @@ def init_db():
             ip_address TEXT,
             user_agent TEXT,
             timestamp TEXT NOT NULL,
-            FOREIGN KEY (patient_id) REFERENCES patients(id)
+            prev_hash TEXT,
+            entry_hash TEXT
         )
         """)
+
+        cursor.execute("PRAGMA table_info(access_logs)")
+        log_cols = {row["name"] for row in cursor.fetchall()}
+        if "prev_hash" not in log_cols:
+            cursor.execute("ALTER TABLE access_logs ADD COLUMN prev_hash TEXT")
+        if "entry_hash" not in log_cols:
+            cursor.execute("ALTER TABLE access_logs ADD COLUMN entry_hash TEXT")
         
         # 5. Simulated Emergency Contact SMS Notifications Table
         cursor.execute("""
@@ -168,15 +176,20 @@ def seed_demo_patient():
         VALUES (?, ?, ?, ?)
         """, (patient_id, nonce_b64, ciphertext_b64, now))
         
-        # Seed an initial log entry
+        # Seed an initial hash-chained log entry
+        init_hash = compute_log_hash(
+            "GENESIS", patient_id, "BT-8942-X", "TAG_PROVISIONED",
+            "SYSTEM", "Initial NFC Tag Provisioning", "127.0.0.1", now
+        )
         cursor.execute("""
         INSERT INTO access_logs (
             patient_id, tag_id, access_type, responder_badge, responder_agency,
-            reason, latitude, longitude, ip_address, user_agent, timestamp
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            reason, latitude, longitude, ip_address, user_agent, timestamp, prev_hash, entry_hash
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             patient_id, "BT-8942-X", "TAG_PROVISIONED", "SYSTEM", "BioTap Admin",
-            "Initial NFC Wristband Provisioning", 40.7128, -74.0060, "127.0.0.1", "BioTap Provisioner 1.0", now
+            "Initial NFC Tag Provisioning", 40.7128, -74.0060, "127.0.0.1", "BioTap Provisioner 1.0",
+            now, "GENESIS", init_hash
         ))
         
         conn.commit()
@@ -215,13 +228,104 @@ def log_access_event(patient_id: str, tag_id: str, access_type: str, badge: str 
     now = datetime.now(timezone.utc).isoformat()
     with get_db() as conn:
         cursor = conn.cursor()
+        cursor.execute("SELECT entry_hash FROM access_logs ORDER BY id DESC LIMIT 1")
+        last_row = cursor.fetchone()
+        prev_hash = (last_row["entry_hash"] if last_row and last_row["entry_hash"] else "GENESIS")
+        entry_hash = compute_log_hash(prev_hash, patient_id, tag_id, access_type, badge, reason, ip, now)
         cursor.execute("""
         INSERT INTO access_logs (
             patient_id, tag_id, access_type, responder_badge, responder_agency,
-            reason, latitude, longitude, ip_address, user_agent, timestamp
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, (patient_id, tag_id, access_type, badge, agency, reason, lat, lon, ip, ua, now))
+            reason, latitude, longitude, ip_address, user_agent, timestamp, prev_hash, entry_hash
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (patient_id, tag_id, access_type, badge, agency, reason, lat, lon, ip, ua, now, prev_hash, entry_hash))
         conn.commit()
+
+def verify_audit_chain() -> dict:
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM access_logs ORDER BY id ASC")
+        rows = [dict(r) for r in cursor.fetchall()]
+
+    expected_prev = "GENESIS"
+    checked = 0
+    for row in rows:
+        if not row.get("entry_hash"):
+            continue
+        if checked > 0 and row.get("prev_hash") != expected_prev:
+            return {"valid": False, "checked": checked, "total": len(rows)}
+        recomputed = compute_log_hash(
+            row.get("prev_hash") or "GENESIS",
+            row.get("patient_id"),
+            row.get("tag_id"),
+            row.get("access_type"),
+            row.get("responder_badge"),
+            row.get("reason"),
+            row.get("ip_address"),
+            row.get("timestamp"),
+        )
+        if recomputed != row.get("entry_hash"):
+            return {"valid": False, "checked": checked, "total": len(rows)}
+        expected_prev = row["entry_hash"]
+        checked += 1
+
+    return {"valid": True, "checked": checked, "total": len(rows)}
+
+def get_all_patients():
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+        SELECT p.*, t.blood_group, t.allergies, t.conditions,
+               t.emergency_contact_name, t.emergency_contact_phone, t.emergency_contact_relation,
+               (SELECT COUNT(*) FROM access_logs a WHERE a.tag_id = p.tag_id AND a.access_type = 'TRIAGE_SCAN') AS scan_count,
+               (SELECT COUNT(*) FROM access_logs a WHERE a.tag_id = p.tag_id AND a.access_type = 'BREAK_GLASS') AS unlock_count
+        FROM patients p
+        JOIN triage_records t ON p.id = t.patient_id
+        ORDER BY COALESCE(p.updated_at, p.created_at) DESC
+        """)
+        rows = []
+        for r in cursor.fetchall():
+            d = dict(r)
+            d["allergies"] = json.loads(d["allergies"])
+            d["conditions"] = json.loads(d["conditions"])
+            raw_ts = d.get("updated_at") or d.get("created_at") or ""
+            d["last_updated_at"] = raw_ts[:16].replace("T", " ") + " UTC" if raw_ts else "—"
+            rows.append(d)
+        return rows
+
+def get_all_logs(limit: int = 200):
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM access_logs ORDER BY id DESC LIMIT ?", (limit,))
+        return [dict(r) for r in cursor.fetchall()]
+
+def get_admin_stats() -> dict:
+    with get_db() as conn:
+        cursor = conn.cursor()
+        total_tags = cursor.execute("SELECT COUNT(*) FROM patients").fetchone()[0]
+        active_tags = cursor.execute("SELECT COUNT(*) FROM patients WHERE is_active = 1").fetchone()[0]
+        total_scans = cursor.execute("SELECT COUNT(*) FROM access_logs WHERE access_type = 'TRIAGE_SCAN'").fetchone()[0]
+        total_unlocks = cursor.execute("SELECT COUNT(*) FROM access_logs WHERE access_type = 'BREAK_GLASS'").fetchone()[0]
+        blocked_scans = cursor.execute("SELECT COUNT(*) FROM access_logs WHERE access_type IN ('BLOCKED_SCAN', 'BLOCKED_UNLOCK', 'UNKNOWN_TAG_SCAN')").fetchone()[0]
+        return {
+            "total_tags": total_tags,
+            "active_tags": active_tags,
+            "locked_tags": total_tags - active_tags,
+            "total_scans": total_scans,
+            "total_unlocks": total_unlocks,
+            "blocked_scans": blocked_scans,
+        }
+
+def toggle_tag_active(tag_id: str) -> bool | None:
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT id, is_active FROM patients WHERE tag_id = ?", (tag_id,))
+        row = cursor.fetchone()
+        if not row:
+            return None
+        new_state = 0 if row["is_active"] else 1
+        cursor.execute("UPDATE patients SET is_active = ? WHERE id = ?", (new_state, row["id"]))
+        conn.commit()
+        return bool(new_state)
 
 def create_emergency_alert(patient_id: str, recipient_phone: str, message: str):
     now = datetime.now(timezone.utc).isoformat()

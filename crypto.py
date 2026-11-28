@@ -1,6 +1,9 @@
 import json
 import os
 import base64
+import hmac
+import hashlib
+import time
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 # In production or on Render, provide via environment variable BIOTAP_MASTER_KEY
@@ -43,3 +46,44 @@ def decrypt_vault_payload(nonce_b64: str, ciphertext_b64: str) -> dict:
     
     plaintext = aesgcm.decrypt(nonce, ciphertext, None)
     return json.loads(plaintext.decode("utf-8"))
+
+def compute_log_hash(prev_hash: str, patient_id: str, tag_id: str, access_type: str,
+                     badge: str, reason: str, ip: str, timestamp: str) -> str:
+    """Computes SHA-256 chain hash for tamper-evident audit logging."""
+    payload = "|".join([
+        prev_hash or "GENESIS",
+        patient_id or "",
+        tag_id or "",
+        access_type or "",
+        badge or "",
+        reason or "",
+        ip or "",
+        timestamp or "",
+    ])
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+def sign_admin_session(username: str, ttl_seconds: int = 86400) -> str:
+    """Creates an HMAC-SHA256 signed session token."""
+    exp = int(time.time()) + ttl_seconds
+    msg = f"{username}|{exp}".encode("utf-8")
+    sig = hmac.new(get_master_key(), msg, hashlib.sha256).hexdigest()
+    return f"{username}|{exp}|{sig}"
+
+def verify_admin_session(token: str) -> str | None:
+    """Verifies an HMAC-SHA256 signed session token. Returns username or None."""
+    if not token:
+        return None
+    parts = token.split("|")
+    if len(parts) != 3:
+        return None
+    username, exp_str, sig = parts
+    try:
+        if int(exp_str) < int(time.time()):
+            return None
+    except ValueError:
+        return None
+    msg = f"{username}|{exp_str}".encode("utf-8")
+    expected_sig = hmac.new(get_master_key(), msg, hashlib.sha256).hexdigest()
+    if hmac.compare_digest(sig, expected_sig):
+        return username
+    return None
