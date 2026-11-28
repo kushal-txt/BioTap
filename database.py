@@ -2,7 +2,13 @@ import sqlite3
 import json
 import os
 from datetime import datetime, timezone
-from crypto import encrypt_vault_payload, decrypt_vault_payload, compute_log_hash
+from crypto import (
+    encrypt_vault_payload,
+    decrypt_vault_payload,
+    compute_log_hash,
+    hash_password,
+    verify_password,
+)
 
 DB_PATH = os.path.join(os.path.dirname(__file__), "biotap.db")
 
@@ -102,9 +108,34 @@ def init_db():
         )
         """)
         
+        # 6. Authorized Doctors / Writers Table
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS users (
+            username TEXT PRIMARY KEY,
+            password_hash TEXT NOT NULL,
+            role TEXT NOT NULL,
+            full_name TEXT,
+            is_active INTEGER DEFAULT 1,
+            created_at TEXT NOT NULL
+        )
+        """)
+        
         conn.commit()
         
     seed_demo_patient()
+    seed_default_users()
+
+def seed_default_users():
+    now = datetime.now(timezone.utc).isoformat()
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT username FROM users WHERE username = 'doctor1'")
+        if not cursor.fetchone():
+            cursor.execute("""
+            INSERT INTO users (username, password_hash, role, full_name, is_active, created_at)
+            VALUES (?, ?, ?, ?, 1, ?)
+            """, ("doctor1", hash_password("doctor1"), "doctor", "Dr. Doctor One", now))
+            conn.commit()
 
 def seed_demo_patient():
     with get_db() as conn:
@@ -458,3 +489,58 @@ def save_or_update_patient(data: dict) -> str:
         
         conn.commit()
         return tag_id
+
+
+def verify_doctor_user(username: str, password: str) -> dict | None:
+    clean_user = (username or "").strip()
+    if not clean_user or not password:
+        return None
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT * FROM users WHERE username = ?", (clean_user,))
+        row = cursor.fetchone()
+        if not row or not row["is_active"]:
+            return None
+        if verify_password(password, row["password_hash"]):
+            return {"username": row["username"], "role": row["role"], "full_name": row["full_name"] or row["username"]}
+        return None
+
+def create_doctor_user(username: str, password: str, full_name: str = "") -> None:
+    clean_user = (username or "").strip()
+    if not clean_user or not password:
+        raise ValueError("Username and password are required")
+    now = datetime.now(timezone.utc).isoformat()
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+        INSERT INTO users (username, password_hash, role, full_name, is_active, created_at)
+        VALUES (?, ?, 'doctor', ?, 1, ?)
+        ON CONFLICT(username) DO UPDATE SET
+            password_hash = excluded.password_hash,
+            full_name = excluded.full_name,
+            is_active = 1
+        """, (clean_user, hash_password(password), (full_name or clean_user).strip(), now))
+        conn.commit()
+
+def get_all_doctors() -> list[dict]:
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+        SELECT u.username, u.role, u.full_name, u.is_active, u.created_at,
+               (SELECT COUNT(*) FROM access_logs a WHERE a.responder_badge = u.username AND a.access_type = 'PROFILE_SAVED') AS write_count
+        FROM users u
+        ORDER BY u.created_at DESC
+        """)
+        return [dict(r) for r in cursor.fetchall()]
+
+def toggle_doctor_active(username: str) -> bool | None:
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT is_active FROM users WHERE username = ?", (username,))
+        row = cursor.fetchone()
+        if not row:
+            return None
+        new_state = 0 if row["is_active"] else 1
+        cursor.execute("UPDATE users SET is_active = ? WHERE username = ?", (new_state, username))
+        conn.commit()
+        return bool(new_state)

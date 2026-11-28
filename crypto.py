@@ -47,6 +47,25 @@ def decrypt_vault_payload(nonce_b64: str, ciphertext_b64: str) -> dict:
     plaintext = aesgcm.decrypt(nonce, ciphertext, None)
     return json.loads(plaintext.decode("utf-8"))
 
+def hash_password(password: str) -> str:
+    """Hashes password using PBKDF2-HMAC-SHA256 with random 16-byte salt."""
+    salt = os.urandom(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 100_000)
+    return base64.b64encode(salt).decode("utf-8") + "$" + base64.b64encode(dk).decode("utf-8")
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    """Verifies password against PBKDF2-HMAC-SHA256 hash in constant time."""
+    if not stored_hash or "$" not in stored_hash:
+        return False
+    try:
+        salt_b64, dk_b64 = stored_hash.split("$", 1)
+        salt = base64.b64decode(salt_b64)
+        expected_dk = base64.b64decode(dk_b64)
+        dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 100_000)
+        return hmac.compare_digest(dk, expected_dk)
+    except Exception:
+        return False
+
 def compute_log_hash(prev_hash: str, patient_id: str, tag_id: str, access_type: str,
                      badge: str, reason: str, ip: str, timestamp: str) -> str:
     """Computes SHA-256 chain hash for tamper-evident audit logging."""
@@ -62,28 +81,28 @@ def compute_log_hash(prev_hash: str, patient_id: str, tag_id: str, access_type: 
     ])
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
-def sign_admin_session(username: str, ttl_seconds: int = 86400) -> str:
-    """Creates an HMAC-SHA256 signed session token."""
+def sign_session(username: str, role: str, ttl_seconds: int = 86400) -> str:
+    """Creates an HMAC-SHA256 signed session token with role."""
     exp = int(time.time()) + ttl_seconds
-    msg = f"{username}|{exp}".encode("utf-8")
+    msg = f"{username}|{role}|{exp}".encode("utf-8")
     sig = hmac.new(get_master_key(), msg, hashlib.sha256).hexdigest()
-    return f"{username}|{exp}|{sig}"
+    return f"{username}|{role}|{exp}|{sig}"
 
-def verify_admin_session(token: str) -> str | None:
-    """Verifies an HMAC-SHA256 signed session token. Returns username or None."""
+def verify_session(token: str) -> dict | None:
+    """Verifies an HMAC-SHA256 signed session token. Returns {'username', 'role'} or None."""
     if not token:
         return None
     parts = token.split("|")
-    if len(parts) != 3:
+    if len(parts) != 4:
         return None
-    username, exp_str, sig = parts
+    username, role, exp_str, sig = parts
     try:
         if int(exp_str) < int(time.time()):
             return None
     except ValueError:
         return None
-    msg = f"{username}|{exp_str}".encode("utf-8")
+    msg = f"{username}|{role}|{exp_str}".encode("utf-8")
     expected_sig = hmac.new(get_master_key(), msg, hashlib.sha256).hexdigest()
     if hmac.compare_digest(sig, expected_sig):
-        return username
+        return {"username": username, "role": role}
     return None

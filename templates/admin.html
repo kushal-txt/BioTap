@@ -213,6 +213,47 @@
   </div>
 
   <div class="section-label">
+    <span>Authorized Doctors (Write Privilege)</span>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead>
+        <tr>
+          <th>Username</th>
+          <th>Name</th>
+          <th>Role</th>
+          <th>Writes</th>
+          <th>Status</th>
+          <th>Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for d in doctors %}
+        <tr>
+          <td class="mono">{{ d.username }}</td>
+          <td>{{ d.full_name or '—' }}</td>
+          <td class="mono">{{ d.role }}</td>
+          <td class="mono">{{ d.write_count }}</td>
+          <td class="mono {{ '' if d.is_active else 'danger' }}">{{ 'ACTIVE' if d.is_active else 'DISABLED' }}</td>
+          <td>
+            <button onclick="toggleDoctor('{{ d.username }}')" class="btn-sm">{{ 'Disable' if d.is_active else 'Enable' }}</button>
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div style="background:var(--surface); border:1px solid var(--border); border-top:none; padding:12px;">
+    <form onsubmit="createDoctor(event)" style="display:flex; gap:8px; flex-wrap:wrap;">
+      <input type="text" id="new-doc-user" required placeholder="New doctor username" style="flex:1; min-width:140px; padding:7px 10px; background:var(--bg); border:1px solid var(--border); color:var(--text); font-size:12px;">
+      <input type="text" id="new-doc-name" placeholder="Full name (optional)" style="flex:1; min-width:140px; padding:7px 10px; background:var(--bg); border:1px solid var(--border); color:var(--text); font-size:12px;">
+      <input type="password" id="new-doc-pass" required placeholder="Password" style="flex:1; min-width:130px; padding:7px 10px; background:var(--bg); border:1px solid var(--border); color:var(--text); font-size:12px;">
+      <button type="submit" class="btn-sm" style="padding:7px 14px; background:var(--text); color:var(--bg); border:none; font-weight:600;">Add Doctor</button>
+    </form>
+  </div>
+
+  <div class="section-label">
     <span>Audit Log (Newest First)</span>
     <button onclick="location.reload()" class="btn-sm">Refresh</button>
   </div>
@@ -258,6 +299,34 @@
       location.reload();
     } else {
       alert('Action failed');
+    }
+  }
+
+  async function toggleDoctor(username) {
+    const res = await fetch(`/admin/doctor/${encodeURIComponent(username)}/toggle`, { method: 'POST' });
+    if (res.ok) {
+      location.reload();
+    } else {
+      alert('Action failed');
+    }
+  }
+
+  async function createDoctor(e) {
+    e.preventDefault();
+    const res = await fetch('/admin/doctor/create', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: document.getElementById('new-doc-user').value.trim(),
+        full_name: document.getElementById('new-doc-name').value.trim(),
+        password: document.getElementById('new-doc-pass').value
+      })
+    });
+    if (res.ok) {
+      location.reload();
+    } else {
+      const data = await res.json();
+      alert(data.detail || 'Failed to add doctor');
     }
   }
 </script>
