@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BioTap — Read</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+  :root {
+    --bg: #0F0F0F;
+    --surface: #1A1A1A;
+    --text: #EFEFEF;
+    --text-dim: #888888;
+    --border: #2A2A2A;
+    --danger: #E06060;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    font-family:'Inter', -apple-system, sans-serif;
+    background:var(--bg);
+    color:var(--text);
+    line-height:1.5;
+    padding:40px 20px;
+  }
+  .container {
+    max-width:540px;
+    margin:0 auto;
+  }
+  .header {
+    border-bottom:1px solid var(--border);
+    padding-bottom:16px;
+    margin-bottom:28px;
+    display:flex;
+    justify-content:space-between;
+    align-items:baseline;
+  }
+  .logo {
+    font-size:18px;
+    font-weight:700;
+    letter-spacing:-0.5px;
+  }
+  .tag {
+    font-size:12px;
+    font-family:monospace;
+    color:var(--text-dim);
+  }
+  .nav-link {
+    font-size:12px;
+    color:var(--text-dim);
+    text-decoration:none;
+  }
+  .nav-link:hover { color:var(--text); }
+
+  .section-label {
+    font-size:11px;
+    font-weight:600;
+    text-transform:uppercase;
+    letter-spacing:1px;
+    color:var(--text-dim);
+    margin-bottom:12px;
+    margin-top:24px;
+  }
+  .card {
+    background:var(--surface);
+    border:1px solid var(--border);
+    padding:20px;
+    margin-bottom:20px;
+  }
+  .row {
+    display:flex;
+    justify-content:space-between;
+    padding:10px 0;
+    border-bottom:1px solid var(--border);
+    font-size:13px;
+  }
+  .row:last-child {
+    border-bottom:none;
+    padding-bottom:0;
+  }
+  .row:first-child {
+    padding-top:0;
+  }
+  .row .key {
+    color:var(--text-dim);
+  }
+  .row .val {
+    font-weight:500;
+    text-align:right;
+    max-width:65%;
+  }
+  .val-danger {
+    color:var(--danger);
+    font-weight:600;
+  }
+  .val a {
+    color:var(--text);
+    text-decoration:underline;
+  }
+
+  .btn {
+    width:100%;
+    background:transparent;
+    color:var(--text);
+    border:1px solid var(--border);
+    padding:12px;
+    font-size:13px;
+    font-weight:600;
+    cursor:pointer;
+    transition:all 0.2s;
+  }
+  .btn:hover {
+    border-color:var(--text);
+    background:var(--surface);
+  }
+
+  .auth-form {
+    display:none;
+    margin-top:16px;
+    padding-top:16px;
+    border-top:1px solid var(--border);
+  }
+  .form-group {
+    margin-bottom:12px;
+  }
+  label {
+    display:block;
+    font-size:11px;
+    color:var(--text-dim);
+    margin-bottom:4px;
+  }
+  input {
+    width:100%;
+    padding:9px 12px;
+    background:var(--bg);
+    border:1px solid var(--border);
+    color:var(--text);
+    font-size:13px;
+    font-family:inherit;
+    outline:none;
+  }
+  input:focus {
+    border-color:var(--text-dim);
+  }
+  .btn-submit {
+    width:100%;
+    background:var(--text);
+    color:var(--bg);
+    border:none;
+    padding:11px;
+    font-size:12px;
+    font-weight:600;
+    cursor:pointer;
+    margin-top:6px;
+  }
+
+  .unlocked-section {
+    display:none;
+  }
+  .item-list {
+    margin-top:8px;
+  }
+  .item {
+    padding:10px 0;
+    border-bottom:1px solid var(--border);
+    font-size:13px;
+  }
+  .item:last-child {
+    border-bottom:none;
+    padding-bottom:0;
+  }
+  .item-title {
+    font-weight:600;
+    color:var(--text);
+  }
+  .item-sub {
+    font-size:12px;
+    color:var(--text-dim);
+    margin-top:2px;
+  }
+  .alert-line {
+    font-size:11px;
+    color:var(--text-dim);
+    margin-top:8px;
+  }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <div class="header">
+    <div>
+      <div class="logo">BioTap</div>
+      <div class="tag">Tag: {{ patient.tag_id }}</div>
+    </div>
+    <a href="/write" class="nav-link">Write</a>
+  </div>
+
+  <div class="section-label">Vital Information</div>
+  <div class="card">
+    <div class="row">
+      <span class="key">Name</span>
+      <span class="val">{{ patient.display_name }}</span>
+    </div>
+    <div class="row">
+      <span class="key">Blood Group</span>
+      <span class="val">{{ patient.blood_group }}</span>
+    </div>
+    <div class="row">
+      <span class="key">Critical Allergies</span>
+      <span class="val val-danger">
+        {% for a in patient.allergies %}{{ a }}{% if not loop.last %}, {% endif %}{% endfor %}
+      </span>
+    </div>
+    <div class="row">
+      <span class="key">Medical Conditions</span>
+      <span class="val">
+        {% for c in patient.conditions %}{{ c }}{% if not loop.last %}, {% endif %}{% endfor %}
+      </span>
+    </div>
+    <div class="row">
+      <span class="key">Emergency Contact</span>
+      <span class="val">
+        {{ patient.emergency_contact_name }} ({{ patient.emergency_contact_relation }})<br>
+        <a href="tel:{{ patient.emergency_contact_phone }}">{{ patient.emergency_contact_phone }}</a>
+      </span>
+    </div>
+  </div>
+
+  <div class="section-label">Protected Medical History</div>
+  <div class="card" id="vault-card">
+    <div id="vault-locked">
+      <div class="alert-line" style="margin-top:0; margin-bottom:14px;">
+        Prescriptions, clinical history, and doctor contacts are encrypted.
+      </div>
+      <button onclick="showAuthForm()" class="btn" id="btn-show-auth">Unlock Medical History</button>
+
+      <form id="auth-form" class="auth-form" onsubmit="handleUnlock(event)">
+        <div class="form-group">
+          <label>Responder Badge / ID</label>
+          <input type="text" id="badge_id" required value="EMT-4092" placeholder="e.g. EMT-4092">
+        </div>
+        <div class="form-group">
+          <label>Reason for Access</label>
+          <input type="text" id="reason" required value="Emergency Patient Response" placeholder="e.g. Emergency Triage">
+        </div>
+        <button type="submit" class="btn-submit" id="btn-unlock">Confirm Access</button>
+      </form>
+    </div>
+
+    <div id="vault-unlocked" class="unlocked-section">
+      <div class="alert-line" style="margin-top:0; margin-bottom:12px; color:var(--text);">
+        Access recorded. Contact notified.
+      </div>
+
+      <div class="section-label" style="margin-top:10px;">Prescriptions</div>
+      <div class="item-list" id="rx-list"></div>
+
+      <div class="section-label">Medical History</div>
+      <div class="item-list" id="history-list"></div>
+
+      <div class="section-label">Primary Physician</div>
+      <div class="item" style="border:none;" id="doctor-info"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+  function showAuthForm() {
+    document.getElementById('btn-show-auth').style.display = 'none';
+    document.getElementById('auth-form').style.display = 'block';
+  }
+
+  async function handleUnlock(e) {
+    e.preventDefault();
+    const btn = document.getElementById('btn-unlock');
+    btn.disabled = true;
+    btn.innerText = 'Decrypting...';
+
+    const badge = document.getElementById('badge_id').value;
+    const reason = document.getElementById('reason').value;
+
+    try {
+      const res = await fetch('/api/t/{{ patient.tag_id }}/break-glass', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          badge_id: badge,
+          agency: 'First Responder',
+          reason: reason
+        })
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Unlock failed');
+
+      // Populate Prescriptions
+      const rxList = document.getElementById('rx-list');
+      rxList.innerHTML = '';
+      (data.vault.prescriptions || []).forEach(p => {
+        const div = document.createElement('div');
+        div.className = 'item';
+        div.innerHTML = `<div class="item-title">${p.name}</div><div class="item-sub">${p.dosage || ''}</div>`;
+        rxList.appendChild(div);
+      });
+
+      // Populate History
+      const histList = document.getElementById('history-list');
+      histList.innerHTML = '';
+      (data.vault.surgeries || []).forEach(s => {
+        const div = document.createElement('div');
+        div.className = 'item';
+        div.innerHTML = `<div class="item-title">${s.procedure || s}</div>`;
+        histList.appendChild(div);
+      });
+
+      // Doctor
+      const doc = data.vault.primary_physician;
+      document.getElementById('doctor-info').innerHTML = `<div class="item-title">${doc ? (doc.name || doc) : 'None listed'}</div>`;
+
+      document.getElementById('vault-locked').style.display = 'none';
+      document.getElementById('vault-unlocked').style.display = 'block';
+    } catch (err) {
+      alert(err.message);
+      btn.disabled = false;
+      btn.innerText = 'Confirm Access';
+    }
+  }
+</script>
+
+</body>
+</html>

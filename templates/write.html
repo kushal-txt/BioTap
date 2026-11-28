@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>BioTap — Write</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+  :root {
+    --bg: #0F0F0F;
+    --surface: #1A1A1A;
+    --text: #EFEFEF;
+    --text-dim: #888888;
+    --border: #2A2A2A;
+    --border-light: #333333;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    font-family:'Inter', -apple-system, sans-serif;
+    background:var(--bg);
+    color:var(--text);
+    line-height:1.5;
+    padding:40px 20px;
+  }
+  .container {
+    max-width:540px;
+    margin:0 auto;
+  }
+  .header {
+    border-bottom:1px solid var(--border);
+    padding-bottom:16px;
+    margin-bottom:28px;
+    display:flex;
+    justify-content:space-between;
+    align-items:baseline;
+  }
+  .logo {
+    font-size:18px;
+    font-weight:700;
+    letter-spacing:-0.5px;
+  }
+  .sub {
+    font-size:12px;
+    color:var(--text-dim);
+  }
+  .nav-link {
+    font-size:12px;
+    color:var(--text-dim);
+    text-decoration:none;
+  }
+  .nav-link:hover { color:var(--text); }
+
+  .section-label {
+    font-size:11px;
+    font-weight:600;
+    text-transform:uppercase;
+    letter-spacing:1px;
+    color:var(--text-dim);
+    margin-bottom:12px;
+    margin-top:24px;
+  }
+  .card {
+    background:var(--surface);
+    border:1px solid var(--border);
+    padding:20px;
+    margin-bottom:20px;
+  }
+  .form-group {
+    margin-bottom:14px;
+  }
+  .form-group:last-child {
+    margin-bottom:0;
+  }
+  label {
+    display:block;
+    font-size:12px;
+    color:var(--text-dim);
+    margin-bottom:6px;
+  }
+  input, select, textarea {
+    width:100%;
+    padding:10px 12px;
+    background:var(--bg);
+    border:1px solid var(--border);
+    color:var(--text);
+    font-size:13px;
+    font-family:inherit;
+    outline:none;
+    transition:border-color 0.2s;
+  }
+  input:focus, select:focus, textarea:focus {
+    border-color:var(--text-dim);
+  }
+  .row {
+    display:flex;
+    gap:12px;
+  }
+  .row .form-group {
+    flex:1;
+  }
+
+  .btn {
+    width:100%;
+    background:var(--text);
+    color:var(--bg);
+    border:none;
+    padding:13px;
+    font-size:13px;
+    font-weight:600;
+    cursor:pointer;
+    transition:opacity 0.2s;
+  }
+  .btn:hover { opacity:0.9; }
+  .btn:disabled { opacity:0.5; cursor:not-allowed; }
+
+  .result-box {
+    display:none;
+    background:var(--surface);
+    border:1px solid var(--border);
+    border-left:3px solid var(--text);
+    padding:16px;
+    margin-top:20px;
+  }
+  .result-title {
+    font-size:12px;
+    font-weight:600;
+    margin-bottom:6px;
+  }
+  .result-desc {
+    font-size:12px;
+    color:var(--text-dim);
+    margin-bottom:10px;
+  }
+  .result-url {
+    background:var(--bg);
+    border:1px solid var(--border);
+    padding:10px 12px;
+    font-family:monospace;
+    font-size:12px;
+    word-break:break-all;
+    user-select:all;
+  }
+  .result-actions {
+    margin-top:12px;
+    display:flex;
+    gap:8px;
+  }
+  .btn-outline {
+    background:transparent;
+    border:1px solid var(--border);
+    color:var(--text);
+    padding:8px 14px;
+    font-size:12px;
+    text-decoration:none;
+    cursor:pointer;
+  }
+  .btn-outline:hover {
+    border-color:var(--text-dim);
+  }
+</style>
+</head>
+<body>
+
+<div class="container">
+  <div class="header">
+    <div>
+      <div class="logo">BioTap</div>
+      <div class="sub">Write Tag Data</div>
+    </div>
+    <a href="/read" class="nav-link">Go to Read</a>
+  </div>
+
+  <form id="write-form" onsubmit="handleSave(event)">
+    <div class="section-label">1. Tag Identifier</div>
+    <div class="card">
+      <div class="form-group">
+        <label>Tag ID</label>
+        <input type="text" id="tag_id" required value="BT-8942-X" placeholder="e.g. BT-8942-X">
+      </div>
+    </div>
+
+    <div class="section-label">2. Vital Info (Immediate Read)</div>
+    <div class="card">
+      <div class="row">
+        <div class="form-group">
+          <label>Display Name</label>
+          <input type="text" id="display_name" required value="Alexander Vance" placeholder="Full name or alias">
+        </div>
+        <div class="form-group">
+          <label>Blood Group</label>
+          <select id="blood_group">
+            <option value="O-Negative" selected>O-Negative</option>
+            <option value="O-Positive">O-Positive</option>
+            <option value="A-Negative">A-Negative</option>
+            <option value="A-Positive">A-Positive</option>
+            <option value="B-Negative">B-Negative</option>
+            <option value="B-Positive">B-Positive</option>
+            <option value="AB-Negative">AB-Negative</option>
+            <option value="AB-Positive">AB-Positive</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label>Critical Allergies</label>
+        <input type="text" id="allergies" required value="Penicillin (Anaphylaxis), Latex" placeholder="Comma separated">
+      </div>
+
+      <div class="form-group">
+        <label>Medical Conditions</label>
+        <input type="text" id="conditions" required value="Type 1 Diabetes, Pacemaker" placeholder="Comma separated">
+      </div>
+
+      <div class="row">
+        <div class="form-group">
+          <label>Emergency Contact Name</label>
+          <input type="text" id="contact_name" required value="Sarah Vance" placeholder="Name">
+        </div>
+        <div class="form-group">
+          <label>Relationship</label>
+          <input type="text" id="contact_rel" required value="Spouse" placeholder="Relation">
+        </div>
+      </div>
+
+      <div class="form-group">
+        <label>Emergency Contact Phone</label>
+        <input type="tel" id="contact_phone" required value="+1 (555) 019-2834" placeholder="Phone number">
+      </div>
+    </div>
+
+    <div class="section-label">3. Sensitive Info (Encrypted Vault)</div>
+    <div class="card">
+      <div class="form-group">
+        <label>Full Prescriptions & Dosages</label>
+        <textarea id="prescriptions" rows="3" placeholder="One per line: Medication | Dosage">Humalog (Insulin Lispro) | 10 units before meals
+Metoprolol Succinate | 50mg daily oral
+Glucagon Emergency Kit | 1mg IM</textarea>
+      </div>
+
+      <div class="form-group">
+        <label>Medical & Surgical History</label>
+        <textarea id="history" rows="2" placeholder="Past surgeries or major conditions">Coronary Artery Bypass Graft (2022)
+Appendectomy (2014)</textarea>
+      </div>
+
+      <div class="form-group">
+        <label>Primary Physician</label>
+        <input type="text" id="doctor" value="Dr. Eleanor Miller (+1 555-014-9921)" placeholder="Doctor and clinic">
+      </div>
+    </div>
+
+    <button type="submit" id="save-btn" class="btn">Save to Tag</button>
+  </form>
+
+  <div id="result-box" class="result-box">
+    <div class="result-title">Saved</div>
+    <div class="result-desc">Write this URL into your tag using NFC Tools:</div>
+    <div id="result-url" class="result-url"></div>
+    <div class="result-actions">
+      <button onclick="copyUrl()" class="btn-outline">Copy URL</button>
+      <button id="btn-nfc-direct" onclick="writeToPhysicalCoin()" class="btn-outline">Write to NFC Coin</button>
+      <a id="preview-link" href="#" class="btn-outline">Open Read View</a>
+    </div>
+  </div>
+</div>
+
+<script>
+  async function handleSave(e) {
+    e.preventDefault();
+    const btn = document.getElementById('save-btn');
+    btn.disabled = true;
+    btn.innerText = 'Saving...';
+
+    const rxLines = document.getElementById('prescriptions').value.split('\n').filter(l => l.trim());
+    const prescriptions = rxLines.map(l => {
+      const parts = l.split('|').map(p => p.trim());
+      return { name: parts[0] || 'Medication', dosage: parts[1] || '' };
+    });
+
+    const payload = {
+      tag_id: document.getElementById('tag_id').value.trim(),
+      display_name: document.getElementById('display_name').value.trim(),
+      date_of_birth: '1988-04-12',
+      blood_group: document.getElementById('blood_group').value,
+      allergies: document.getElementById('allergies').value.split(',').map(s => s.trim()).filter(Boolean),
+      conditions: document.getElementById('conditions').value.split(',').map(s => s.trim()).filter(Boolean),
+      emergency_contact_name: document.getElementById('contact_name').value.trim(),
+      emergency_contact_phone: document.getElementById('contact_phone').value.trim(),
+      emergency_contact_relation: document.getElementById('contact_rel').value.trim(),
+      organ_donor: true,
+      vault: {
+        patient_full_name: document.getElementById('display_name').value.trim(),
+        prescriptions: prescriptions,
+        surgeries: document.getElementById('history').value.split('\n').filter(Boolean).map(h => ({ procedure: h })),
+        primary_physician: { name: document.getElementById('doctor').value.trim() }
+      }
+    };
+
+    try {
+      const res = await fetch('/api/patient/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || 'Save failed');
+
+      const readUrl = `${window.location.origin}/read?tag=${data.tag_id}`;
+      document.getElementById('result-url').innerText = readUrl;
+      document.getElementById('preview-link').href = `/read?tag=${data.tag_id}`;
+      document.getElementById('result-box').style.display = 'block';
+      document.getElementById('result-box').scrollIntoView({ behavior: 'smooth' });
+    } catch (err) {
+      alert(err.message);
+    } finally {
+      btn.disabled = false;
+      btn.innerText = 'Save to Tag';
+    }
+  }
+
+  function copyUrl() {
+    const text = document.getElementById('result-url').innerText;
+    navigator.clipboard.writeText(text);
+    alert('Copied');
+  }
+
+  async function writeToPhysicalCoin() {
+    const url = document.getElementById('result-url').innerText;
+    if (!url) return;
+    if ('NDEFReader' in window) {
+      try {
+        const ndef = new NDEFReader();
+        alert('Touch the NFC coin to the back of your phone now.');
+        await ndef.write({
+          records: [{ recordType: 'url', data: url }]
+        });
+        alert('Successfully written to NFC coin.');
+      } catch (err) {
+        alert('NFC write error: ' + err.message);
+      }
+    } else {
+      alert('Direct browser NFC write works in Chrome on Android. For iPhone, open the free NFC Tools app and write the copied URL.');
+    }
+  }
+</script>
+
+</body>
+</html>

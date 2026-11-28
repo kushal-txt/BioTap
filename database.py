@@ -1,0 +1,320 @@
+import sqlite3
+import json
+import os
+from datetime import datetime, timezone
+from crypto import encrypt_vault_payload, decrypt_vault_payload
+
+DB_PATH = os.path.join(os.path.dirname(__file__), "biotap.db")
+
+def get_db():
+    conn = sqlite3.connect(DB_PATH)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    return conn
+
+def init_db():
+    with get_db() as conn:
+        cursor = conn.cursor()
+        
+        # 1. Patients Table
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS patients (
+            id TEXT PRIMARY KEY,
+            tag_id TEXT UNIQUE NOT NULL,
+            display_name TEXT NOT NULL,
+            date_of_birth TEXT NOT NULL,
+            is_active INTEGER DEFAULT 1,
+            created_at TEXT NOT NULL
+        )
+        """)
+        
+        # 2. Tier 1: Public Triage Table (Instant Offline & Emergency Access)
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS triage_records (
+            patient_id TEXT PRIMARY KEY,
+            blood_group TEXT NOT NULL,
+            allergies TEXT NOT NULL,
+            conditions TEXT NOT NULL,
+            emergency_contact_name TEXT NOT NULL,
+            emergency_contact_phone TEXT NOT NULL,
+            emergency_contact_relation TEXT NOT NULL,
+            organ_donor INTEGER DEFAULT 1,
+            FOREIGN KEY (patient_id) REFERENCES patients(id)
+        )
+        """)
+        
+        # 3. Tier 2: Protected Vault (AES-256-GCM Encrypted)
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS secure_vault (
+            patient_id TEXT PRIMARY KEY,
+            nonce_b64 TEXT NOT NULL,
+            ciphertext_b64 TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            FOREIGN KEY (patient_id) REFERENCES patients(id)
+        )
+        """)
+        
+        # 4. Access Logs Table (Tamper-Resistant Audit Trail)
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS access_logs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            patient_id TEXT NOT NULL,
+            tag_id TEXT NOT NULL,
+            access_type TEXT NOT NULL,
+            responder_badge TEXT,
+            responder_agency TEXT,
+            reason TEXT,
+            latitude REAL,
+            longitude REAL,
+            ip_address TEXT,
+            user_agent TEXT,
+            timestamp TEXT NOT NULL,
+            FOREIGN KEY (patient_id) REFERENCES patients(id)
+        )
+        """)
+        
+        # 5. Simulated Emergency Contact SMS Notifications Table
+        cursor.execute("""
+        CREATE TABLE IF NOT EXISTS notifications (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            patient_id TEXT NOT NULL,
+            recipient_phone TEXT NOT NULL,
+            message TEXT NOT NULL,
+            timestamp TEXT NOT NULL
+        )
+        """)
+        
+        conn.commit()
+        
+    seed_demo_patient()
+
+def seed_demo_patient():
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT id FROM patients WHERE tag_id = 'BT-8942-X'")
+        if cursor.fetchone():
+            return  # Already seeded
+        
+        patient_id = "patient-alex-8942"
+        now = datetime.now(timezone.utc).isoformat()
+        
+        # Insert Patient
+        cursor.execute("""
+        INSERT INTO patients (id, tag_id, display_name, date_of_birth, is_active, created_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """, (patient_id, "BT-8942-X", "Alexander Vance", "1988-04-12", 1, now))
+        
+        # Insert Tier 1 Triage
+        allergies = json.dumps(["Penicillin (Fatal Anaphylaxis)", "Latex"])
+        conditions = json.dumps(["Type 1 Diabetes (Insulin Dependent)", "Pacemaker (St. Jude Medical)"])
+        cursor.execute("""
+        INSERT INTO triage_records (
+            patient_id, blood_group, allergies, conditions,
+            emergency_contact_name, emergency_contact_phone, emergency_contact_relation, organ_donor
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            patient_id, "O-Negative", allergies, conditions,
+            "Sarah Vance", "+1 (555) 019-2834", "Spouse", 1
+        ))
+        
+        # Encrypt & Insert Tier 2 Sensitive Vault
+        sensitive_data = {
+            "patient_full_name": "Alexander James Vance",
+            "date_of_birth": "1988-04-12",
+            "insurance_provider": "BlueCross BlueShield",
+            "policy_number": "BXC-8839210-A",
+            "primary_physician": {
+                "name": "Dr. Eleanor Miller, MD",
+                "clinic": "Metro Trauma & Cardiac Center",
+                "phone": "+1 (555) 014-9921"
+            },
+            "prescriptions": [
+                {"name": "Humalog (Insulin Lispro)", "dosage": "10 units subcutaneously before meals", "prescriber": "Dr. Miller"},
+                {"name": "Metoprolol Succinate", "dosage": "50mg once daily oral", "prescriber": "Dr. Chen"},
+                {"name": "Glucagon Emergency Kit", "dosage": "1mg IM as directed for hypoglycemia", "prescriber": "Dr. Miller"}
+            ],
+            "surgeries": [
+                {"procedure": "Coronary Artery Bypass Graft (CABG)", "year": "2022", "notes": "Dual-vessel bypass at Metro General"},
+                {"procedure": "Appendectomy", "year": "2014", "notes": "Uncomplicated laparoscopy"}
+            ],
+            "full_diagnoses": [
+                "Type 1 Diabetes Mellitus with Peripheral Neuropathy",
+                "Coronary Artery Disease (Post-CABG)",
+                "Mild Exercise-Induced Asthma"
+            ]
+        }
+        
+        nonce_b64, ciphertext_b64 = encrypt_vault_payload(sensitive_data)
+        cursor.execute("""
+        INSERT INTO secure_vault (patient_id, nonce_b64, ciphertext_b64, updated_at)
+        VALUES (?, ?, ?, ?)
+        """, (patient_id, nonce_b64, ciphertext_b64, now))
+        
+        # Seed an initial log entry
+        cursor.execute("""
+        INSERT INTO access_logs (
+            patient_id, tag_id, access_type, responder_badge, responder_agency,
+            reason, latitude, longitude, ip_address, user_agent, timestamp
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (
+            patient_id, "BT-8942-X", "TAG_PROVISIONED", "SYSTEM", "BioTap Admin",
+            "Initial NFC Wristband Provisioning", 40.7128, -74.0060, "127.0.0.1", "BioTap Provisioner 1.0", now
+        ))
+        
+        conn.commit()
+
+def get_patient_by_tag(tag_id: str):
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+        SELECT p.*, t.blood_group, t.allergies, t.conditions,
+               t.emergency_contact_name, t.emergency_contact_phone,
+               t.emergency_contact_relation, t.organ_donor
+        FROM patients p
+        JOIN triage_records t ON p.id = t.patient_id
+        WHERE p.tag_id = ?
+        """, (tag_id,))
+        row = cursor.fetchone()
+        if not row:
+            return None
+        
+        data = dict(row)
+        data["allergies"] = json.loads(data["allergies"])
+        data["conditions"] = json.loads(data["conditions"])
+        return data
+
+def log_access_event(patient_id: str, tag_id: str, access_type: str, badge: str = None,
+                     agency: str = None, reason: str = None, lat: float = None,
+                     lon: float = None, ip: str = None, ua: str = None):
+    now = datetime.now(timezone.utc).isoformat()
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+        INSERT INTO access_logs (
+            patient_id, tag_id, access_type, responder_badge, responder_agency,
+            reason, latitude, longitude, ip_address, user_agent, timestamp
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """, (patient_id, tag_id, access_type, badge, agency, reason, lat, lon, ip, ua, now))
+        conn.commit()
+
+def create_emergency_alert(patient_id: str, recipient_phone: str, message: str):
+    now = datetime.now(timezone.utc).isoformat()
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+        INSERT INTO notifications (patient_id, recipient_phone, message, timestamp)
+        VALUES (?, ?, ?, ?)
+        """, (patient_id, recipient_phone, message, now))
+        conn.commit()
+
+def get_patient_logs(patient_id: str):
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+        SELECT * FROM access_logs WHERE patient_id = ? ORDER BY id DESC LIMIT 50
+        """, (patient_id,))
+        return [dict(r) for r in cursor.fetchall()]
+
+def get_recent_notifications(patient_id: str):
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("""
+        SELECT * FROM notifications WHERE patient_id = ? ORDER BY id DESC LIMIT 10
+        """, (patient_id,))
+        return [dict(r) for r in cursor.fetchall()]
+
+def get_vault_data(patient_id: str):
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("SELECT nonce_b64, ciphertext_b64 FROM secure_vault WHERE patient_id = ?", (patient_id,))
+        row = cursor.fetchone()
+        if not row:
+            return None
+        return decrypt_vault_payload(row["nonce_b64"], row["ciphertext_b64"])
+
+def toggle_patient_active(patient_id: str, is_active: bool):
+    with get_db() as conn:
+        cursor = conn.cursor()
+        cursor.execute("UPDATE patients SET is_active = ? WHERE id = ?", (1 if is_active else 0, patient_id))
+        conn.commit()
+
+
+def save_or_update_patient(data: dict) -> str:
+    """
+    Saves a complete patient profile:
+    - Tier 1 stored in triage_records (unencrypted for instant emergency access)
+    - Tier 2 encrypted with AES-256-GCM and stored in secure_vault
+    Returns the tag_id.
+    """
+    tag_id = data.get("tag_id", "").strip().upper()
+    if not tag_id:
+        raise ValueError("Tag ID is required")
+        
+    patient_id = f"patient-{tag_id.lower().replace(' ', '-')}"
+    now = datetime.now(timezone.utc).isoformat()
+    
+    with get_db() as conn:
+        cursor = conn.cursor()
+        
+        # 1. Upsert Patient
+        cursor.execute("""
+        INSERT INTO patients (id, tag_id, display_name, date_of_birth, is_active, created_at)
+        VALUES (?, ?, ?, ?, 1, ?)
+        ON CONFLICT(tag_id) DO UPDATE SET
+            display_name = excluded.display_name,
+            date_of_birth = excluded.date_of_birth
+        """, (
+            patient_id,
+            tag_id,
+            data.get("display_name", "Anonymous"),
+            data.get("date_of_birth", "1990-01-01"),
+            now
+        ))
+        
+        # Fetch actual patient_id if it existed
+        cursor.execute("SELECT id FROM patients WHERE tag_id = ?", (tag_id,))
+        actual_id = cursor.fetchone()["id"]
+        
+        # 2. Upsert Tier 1 (Triage)
+        allergies_json = json.dumps(data.get("allergies", []))
+        conditions_json = json.dumps(data.get("conditions", []))
+        
+        cursor.execute("""
+        INSERT INTO triage_records (
+            patient_id, blood_group, allergies, conditions,
+            emergency_contact_name, emergency_contact_phone, emergency_contact_relation, organ_donor
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(patient_id) DO UPDATE SET
+            blood_group = excluded.blood_group,
+            allergies = excluded.allergies,
+            conditions = excluded.conditions,
+            emergency_contact_name = excluded.emergency_contact_name,
+            emergency_contact_phone = excluded.emergency_contact_phone,
+            emergency_contact_relation = excluded.emergency_contact_relation,
+            organ_donor = excluded.organ_donor
+        """, (
+            actual_id,
+            data.get("blood_group", "Unknown"),
+            allergies_json,
+            conditions_json,
+            data.get("emergency_contact_name", ""),
+            data.get("emergency_contact_phone", ""),
+            data.get("emergency_contact_relation", "Contact"),
+            1 if data.get("organ_donor") else 0
+        ))
+        
+        # 3. Encrypt & Upsert Tier 2 (Vault)
+        vault_payload = data.get("vault", {})
+        nonce_b64, ciphertext_b64 = encrypt_vault_payload(vault_payload)
+        
+        cursor.execute("""
+        INSERT INTO secure_vault (patient_id, nonce_b64, ciphertext_b64, updated_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(patient_id) DO UPDATE SET
+            nonce_b64 = excluded.nonce_b64,
+            ciphertext_b64 = excluded.ciphertext_b64,
+            updated_at = excluded.updated_at
+        """, (actual_id, nonce_b64, ciphertext_b64, now))
+        
+        conn.commit()
+        return tag_id
