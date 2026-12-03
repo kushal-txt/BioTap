@@ -10,3 +10,4 @@ biotap.db
 biotap.db-wal
 biotap.db-shm
 .DS_Store
+.~lock.*
