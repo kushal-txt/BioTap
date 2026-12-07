@@ -4,24 +4,53 @@ import base64
 import hmac
 import hashlib
 import time
+import warnings
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+from cryptography.hazmat.primitives import hashes
 
 # In production or on Render, provide via environment variable BIOTAP_MASTER_KEY
-# 256-bit AES master key (32 bytes)
-_DEFAULT_KEY = b"BioTapEmergencyMedicalMasterKey!"  # Exactly 32 bytes
+_DEFAULT_KEY = b"BioTapEmergencyMedicalMasterKey!"  # Local dev fallback only
+_HKDF_SALT = b"biotap-hkdf-salt-v1"
+
 
 def get_master_key() -> bytes:
     env_key = os.getenv("BIOTAP_MASTER_KEY")
     if env_key:
-        return env_key.encode("utf-8")[:32].ljust(32, b"0")
+        return env_key.encode("utf-8")
+    warnings.warn(
+        "BIOTAP_MASTER_KEY is not set; using insecure development fallback key.",
+        RuntimeWarning,
+        stacklevel=2,
+    )
     return _DEFAULT_KEY
+
+
+def _derive_key(info: bytes) -> bytes:
+    """Derives a 256-bit domain-separated subkey from the master key using HKDF-SHA256."""
+    hkdf = HKDF(
+        algorithm=hashes.SHA256(),
+        length=32,
+        salt=_HKDF_SALT,
+        info=info,
+    )
+    return hkdf.derive(get_master_key())
+
+
+def get_vault_key() -> bytes:
+    return _derive_key(b"biotap-vault-aes256gcm-v1")
+
+
+def get_session_key() -> bytes:
+    return _derive_key(b"biotap-session-hmac-sha256-v1")
+
 
 def encrypt_vault_payload(data: dict) -> tuple[str, str]:
     """
     Encrypts a sensitive dictionary payload using AES-256-GCM.
     Returns (nonce_b64, ciphertext_b64).
     """
-    key = get_master_key()
+    key = get_vault_key()
     aesgcm = AESGCM(key)
     nonce = os.urandom(12)  # 96-bit standard nonce for GCM
     
@@ -33,12 +62,13 @@ def encrypt_vault_payload(data: dict) -> tuple[str, str]:
     
     return nonce_b64, ciphertext_b64
 
+
 def decrypt_vault_payload(nonce_b64: str, ciphertext_b64: str) -> dict:
     """
     Decrypts an AES-256-GCM encrypted vault payload.
     Returns the parsed dictionary.
     """
-    key = get_master_key()
+    key = get_vault_key()
     aesgcm = AESGCM(key)
     
     nonce = base64.b64decode(nonce_b64)
@@ -85,7 +115,7 @@ def sign_session(username: str, role: str, ttl_seconds: int = 86400) -> str:
     """Creates an HMAC-SHA256 signed session token with role."""
     exp = int(time.time()) + ttl_seconds
     msg = f"{username}|{role}|{exp}".encode("utf-8")
-    sig = hmac.new(get_master_key(), msg, hashlib.sha256).hexdigest()
+    sig = hmac.new(get_session_key(), msg, hashlib.sha256).hexdigest()
     return f"{username}|{role}|{exp}|{sig}"
 
 def verify_session(token: str) -> dict | None:
@@ -102,7 +132,7 @@ def verify_session(token: str) -> dict | None:
     except ValueError:
         return None
     msg = f"{username}|{role}|{exp_str}".encode("utf-8")
-    expected_sig = hmac.new(get_master_key(), msg, hashlib.sha256).hexdigest()
+    expected_sig = hmac.new(get_session_key(), msg, hashlib.sha256).hexdigest()
     if hmac.compare_digest(sig, expected_sig):
         return {"username": username, "role": role}
     return None

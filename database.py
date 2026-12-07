@@ -1,7 +1,9 @@
 import sqlite3
 import json
 import os
+import threading
 from datetime import datetime, timezone
+from cryptography.exceptions import InvalidTag
 from crypto import (
     encrypt_vault_payload,
     decrypt_vault_payload,
@@ -11,9 +13,10 @@ from crypto import (
 )
 
 DB_PATH = os.path.join(os.path.dirname(__file__), "biotap.db")
+_AUDIT_LOCK = threading.Lock()
 
 def get_db():
-    conn = sqlite3.connect(DB_PATH)
+    conn = sqlite3.connect(DB_PATH, timeout=10.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL")
     return conn
@@ -262,19 +265,26 @@ def log_access_event(patient_id: str, tag_id: str, access_type: str, badge: str 
                      agency: str = None, reason: str = None, lat: float = None,
                      lon: float = None, ip: str = None, ua: str = None):
     now = datetime.now(timezone.utc).isoformat()
-    with get_db() as conn:
-        cursor = conn.cursor()
-        cursor.execute("SELECT entry_hash FROM access_logs ORDER BY id DESC LIMIT 1")
-        last_row = cursor.fetchone()
-        prev_hash = (last_row["entry_hash"] if last_row and last_row["entry_hash"] else "GENESIS")
-        entry_hash = compute_log_hash(prev_hash, patient_id, tag_id, access_type, badge, reason, ip, now)
-        cursor.execute("""
-        INSERT INTO access_logs (
-            patient_id, tag_id, access_type, responder_badge, responder_agency,
-            reason, latitude, longitude, ip_address, user_agent, timestamp, prev_hash, entry_hash
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-        """, (patient_id, tag_id, access_type, badge, agency, reason, lat, lon, ip, ua, now, prev_hash, entry_hash))
-        conn.commit()
+    with _AUDIT_LOCK:
+        with get_db() as conn:
+            conn.isolation_level = None
+            cursor = conn.cursor()
+            cursor.execute("BEGIN IMMEDIATE")
+            try:
+                cursor.execute("SELECT entry_hash FROM access_logs ORDER BY id DESC LIMIT 1")
+                last_row = cursor.fetchone()
+                prev_hash = (last_row["entry_hash"] if last_row and last_row["entry_hash"] else "GENESIS")
+                entry_hash = compute_log_hash(prev_hash, patient_id, tag_id, access_type, badge, reason, ip, now)
+                cursor.execute("""
+                INSERT INTO access_logs (
+                    patient_id, tag_id, access_type, responder_badge, responder_agency,
+                    reason, latitude, longitude, ip_address, user_agent, timestamp, prev_hash, entry_hash
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """, (patient_id, tag_id, access_type, badge, agency, reason, lat, lon, ip, ua, now, prev_hash, entry_hash))
+                cursor.execute("COMMIT")
+            except Exception:
+                cursor.execute("ROLLBACK")
+                raise
 
 def verify_audit_chain() -> dict:
     with get_db() as conn:
@@ -398,7 +408,10 @@ def get_vault_data(patient_id: str):
         row = cursor.fetchone()
         if not row:
             return None
-        return decrypt_vault_payload(row["nonce_b64"], row["ciphertext_b64"])
+        try:
+            return decrypt_vault_payload(row["nonce_b64"], row["ciphertext_b64"])
+        except (InvalidTag, ValueError, json.JSONDecodeError):
+            return None
 
 def toggle_patient_active(patient_id: str, is_active: bool):
     with get_db() as conn:
@@ -518,6 +531,8 @@ def create_doctor_user(username: str, password: str, full_name: str = "") -> Non
     clean_user = (username or "").strip()
     if not clean_user or not password:
         raise ValueError("Username and password are required")
+    if len(password) < 8:
+        raise ValueError("Password must be at least 8 characters")
     now = datetime.now(timezone.utc).isoformat()
     with get_db() as conn:
         cursor = conn.cursor()

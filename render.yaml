@@ -11,3 +11,5 @@ services:
         value: 3.11.9
       - key: BIOTAP_MASTER_KEY
         generateValue: true
+      - key: BIOTAP_ADMIN_PASS
+        generateValue: true

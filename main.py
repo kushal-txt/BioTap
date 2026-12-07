@@ -1,10 +1,14 @@
 import hmac
 import os
+import re
+import threading
+import time
+from collections import defaultdict, deque
 from typing import Optional
 from fastapi import FastAPI, Request, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from fastapi.templating import Jinja2Templates
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, field_validator
 import crypto
 import database
 
@@ -18,21 +22,68 @@ ADMIN_PASS = os.getenv("BIOTAP_ADMIN_PASS", "7892809022")
 ADMIN_COOKIE = "biotap_admin"
 WRITER_COOKIE = "biotap_writer"
 
+_RATE_LOCK = threading.Lock()
+_RATE_BUCKETS: dict[str, deque[float]] = defaultdict(deque)
+_IP_SAFE_RE = re.compile(r"^[0-9a-fA-F:.]+$")
+
+
+def _check_rate_limit(bucket: str, key: str, max_attempts: int = 10, window_seconds: int = 300) -> None:
+    now = time.monotonic()
+    full_key = f"{bucket}:{key}"
+    with _RATE_LOCK:
+        q = _RATE_BUCKETS[full_key]
+        cutoff = now - window_seconds
+        while q and q[0] < cutoff:
+            q.popleft()
+        if len(q) >= max_attempts:
+            raise HTTPException(status_code=429, detail="Too many attempts. Please wait and try again.")
+        q.append(now)
+
+
+def _is_https(request: Request) -> bool:
+    proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    return proto == "https" or request.url.scheme == "https"
+
+
+@app.middleware("http")
+async def security_headers_middleware(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "geolocation=(self), interest-cohort=()"
+    if request.url.path.startswith(("/admin", "/write", "/api/")):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @app.on_event("startup")
 def on_startup():
     database.init_db()
 
+
 class BreakGlassRequest(BaseModel):
-    badge_id: str
-    agency: Optional[str] = "First Responder"
-    reason: str
+    badge_id: str = Field(..., min_length=1, max_length=100)
+    agency: Optional[str] = Field(default="First Responder", max_length=120)
+    reason: str = Field(..., min_length=1, max_length=300)
     latitude: Optional[float] = None
     longitude: Optional[float] = None
+
+    @field_validator("badge_id", "reason")
+    @classmethod
+    def must_not_be_blank(cls, v: str) -> str:
+        cleaned = v.strip()
+        if not cleaned:
+            raise ValueError("Field cannot be blank")
+        return cleaned
+
 
 def get_client_ip(request: Request) -> str:
     xff = request.headers.get("x-forwarded-for")
     if xff:
-        return xff.split(",")[0].strip()
+        candidate = xff.split(",")[0].strip()[:45]
+        if candidate and _IP_SAFE_RE.match(candidate):
+            return candidate
     return request.client.host if request.client else "unknown"
 
 def get_admin_user(request: Request) -> Optional[str]:
@@ -114,10 +165,11 @@ async def write_view(request: Request, tag: Optional[str] = None):
 
 @app.post("/write/login")
 async def write_login(request: Request):
+    ip = get_client_ip(request)
+    _check_rate_limit("write_login", ip, max_attempts=10, window_seconds=300)
     body = await request.json()
     username = str(body.get("username", "")).strip()
     password = str(body.get("password", ""))
-    ip = get_client_ip(request)
     ua = request.headers.get("user-agent", "unknown")
 
     role = None
@@ -156,7 +208,15 @@ async def write_login(request: Request):
 
     token = crypto.sign_session(username, role)
     resp = JSONResponse({"status": "ok", "role": role})
-    resp.set_cookie(key=WRITER_COOKIE, value=token, httponly=True, samesite="lax", max_age=86400)
+    resp.set_cookie(
+        key=WRITER_COOKIE,
+        value=token,
+        httponly=True,
+        secure=_is_https(request),
+        samesite="lax",
+        path="/",
+        max_age=86400,
+    )
     return resp
 
 @app.get("/write/logout")
@@ -226,6 +286,7 @@ async def save_patient_api(request: Request):
 async def unlock_vault_api(tag_id: str, payload: BreakGlassRequest, request: Request):
     """Decrypts protected medical vault and logs access"""
     ip = get_client_ip(request)
+    _check_rate_limit("break_glass", ip, max_attempts=15, window_seconds=300)
     ua = request.headers.get("user-agent", "unknown")
     clean_tag = tag_id.strip().upper()
     patient = database.get_patient_by_tag(clean_tag)
@@ -287,10 +348,11 @@ async def admin_view(request: Request):
 
 @app.post("/admin/login")
 async def admin_login(request: Request):
+    ip = get_client_ip(request)
+    _check_rate_limit("admin_login", ip, max_attempts=10, window_seconds=300)
     body = await request.json()
     username = str(body.get("username", ""))
     password = str(body.get("password", ""))
-    ip = get_client_ip(request)
     ua = request.headers.get("user-agent", "unknown")
 
     user_ok = hmac.compare_digest(username.encode("utf-8"), ADMIN_USER.encode("utf-8"))
@@ -322,7 +384,15 @@ async def admin_login(request: Request):
 
     token = crypto.sign_session(username, "admin")
     resp = JSONResponse({"status": "ok"})
-    resp.set_cookie(key=ADMIN_COOKIE, value=token, httponly=True, samesite="lax", max_age=86400)
+    resp.set_cookie(
+        key=ADMIN_COOKIE,
+        value=token,
+        httponly=True,
+        secure=_is_https(request),
+        samesite="lax",
+        path="/",
+        max_age=86400,
+    )
     return resp
 
 @app.get("/admin/logout")
