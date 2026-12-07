@@ -143,7 +143,7 @@ def render_read_tag(request: Request, tag_id: str):
 
 @app.get("/")
 async def root():
-    return RedirectResponse(url="/write")
+    return RedirectResponse(url="/read")
 
 @app.get("/write", response_class=HTMLResponse)
 async def write_view(request: Request, tag: Optional[str] = None):
