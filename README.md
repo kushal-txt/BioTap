@@ -21,11 +21,11 @@ Privacy-first NFC emergency medical identification system.
 
 2. **Authorized Doctor Write (`/write`)**
    - Protected by **PBKDF2-HMAC-SHA256** authentication and **HMAC-SHA256 signed `HttpOnly` sessions**.
-   - Default doctor account: `doctor1` / `doctor1` (admins can add or disable doctor accounts).
+   -  (admins can add or disable doctor accounts).
    - Supports editing existing tags (`/write?tag=<tag_id>`), tracking `Last Updated` + `updated_by`, and writing directly to an NFC coin via **Web NFC** or **NFC Tools**.
 
 3. **Admin & Accountability Portal (`/admin`)**
-   - Protected admin dashboard (`admin` / `7892809022`).
+   - Protected admin dashboard
    - Displays live metrics, Registered Tags with a **Lost-Tag Killswitch** (`Lock` / `Unlock`), Authorized Doctors management, **SHA-256 hash-chained audit log** (`VERIFIED` / `BROKEN`) with real client IP (`X-Forwarded-For`) and User-Agent, and JSON export (`/admin/export.json`).
 
 ---
