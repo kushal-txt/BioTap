@@ -16,16 +16,19 @@ Privacy-first NFC emergency medical identification system.
 ## Pages & Access
 
 1. **Read / Scan (`/read` or `/t/<tag_id>`)**
+
    - `/read` opens a minimal NFC scan interface supporting **Web NFC (`NDEFReader.scan()`)** on Android Chrome and manual Tag ID lookup.
    - Scanning a physical tag (e.g., `/t/BT-8942-X`) loads Tier 1 immediately and keeps Tier 2 encrypted behind **Unlock Medical History**.
 
 2. **Authorized Doctor Write (`/write`)**
+
    - Protected by **PBKDF2-HMAC-SHA256** authentication and **HMAC-SHA256 signed `HttpOnly` sessions**.
-   -  (admins can add or disable doctor accounts).
+   - Doctor accounts are created, disabled, and managed by an admin from the dashboard.
    - Supports editing existing tags (`/write?tag=<tag_id>`), tracking `Last Updated` + `updated_by`, and writing directly to an NFC coin via **Web NFC** or **NFC Tools**.
 
 3. **Admin & Accountability Portal (`/admin`)**
-   - Protected admin dashboard
+
+   - Protected admin dashboard. Credentials are configured through environment variables (see Configuration).
    - Displays live metrics, Registered Tags with a **Lost-Tag Killswitch** (`Lock` / `Unlock`), Authorized Doctors management, **SHA-256 hash-chained audit log** (`VERIFIED` / `BROKEN`) with real client IP (`X-Forwarded-For`) and User-Agent, and JSON export (`/admin/export.json`).
 
 ---
@@ -41,10 +44,15 @@ Privacy-first NFC emergency medical identification system.
 
 ---
 
-## Run Locally
+## Configuration
 
-```bash
-./start.sh
-```
+Secrets are never stored in the repository. Set these environment variables locally or in the Render dashboard:
 
-Server runs on `http://localhost:8000`. Full project report: [`BioTap_Documentation.docx`](./BioTap_Documentation.docx).
+| Variable | Purpose |
+| --- | --- |
+| `ADMIN_USER` | Admin portal username |
+| `ADMIN_PASS` | Admin portal password (use a long, unique value) |
+
+---
+
+ 
